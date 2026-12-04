@@ -1,73 +1,104 @@
-#! /usr/bin/env zsh
+#!/usr/bin/env zsh
 
+if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+    # --- WAYLAND (Hyprland + awww + Pywal + Oomox + Dunst) ---
+    exec "${HOME}/.config/hypr/wallpaper-sync.sh" --notify "$@"
+fi
+
+# --- X11 FALLBACK (bspwm + nitrogen + pywal) ---
 wallpaper=""
-darkman_setting=$(darkman get)
+darkman_setting=$(darkman get 2>/dev/null || echo "dark")
 printf "\n"
 
-if [[ $1 ]]; then
-	wallpaper=$1
-	nitrogen --set-zoom-fill --save $wallpaper
+if [[ -n "${1:-}" ]]; then
+    wallpaper="$(realpath -m "$1" 2>/dev/null || printf '%s' "$1")"
+    nitrogen --set-zoom-fill --save "$wallpaper"
+    mkdir -p "${HOME}/.cache"
+    printf '%s\n' "$wallpaper" > "${HOME}/.cache/last-wallpaper"
 else
-	wallpaper=$(grep -P "file=*" /home/dartegnian/.config/nitrogen/bg-saved.cfg -m 1)
+    wallpaper=$(grep -P "^file=" "${HOME}/.config/nitrogen/bg-saved.cfg" -m 1 | sed 's/^file=//')
 fi
 
-if [[ $2 ]]; then
-	if [[ $darkman_setting == "light" ]]; then
-		wal -tnql -i "${wallpaper/file=/}"
-	else
-		wal -tnq -i "${wallpaper/file=/}"
-	fi
-else
-	if [[ $darkman_setting == "light" ]]; then
-		wal -tnl -i "${wallpaper/file=/}"
-	else
-		wal -tn -i "${wallpaper/file=/}"
-	fi
-fi
-
-if [[ $darkman_setting == "light" ]]; then
-		gsettings set org.gnome.desktop.interface color-scheme 'prefer-light'
-else
-		gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'
-fi
+local wal_flags="-tn"
+[[ -n "${2:-}" ]] && wal_flags+="q"
+[[ "$darkman_setting" == "light" ]] && wal_flags+="l"
+wal "$wal_flags" -i "${wallpaper/file=/}"
 
 xrdb -merge "${HOME}/.cache/wal/colors.Xresources"
-killall -q dunst && (dunst -conf /home/dartegnian/.config/dunst/dunstrc >/dev/null 2>&1 &)
-
 source "${HOME}/.cache/wal/colors.sh"
+
 transparency="90"
 transparency_alt="00"
-primary=$color0
-secondary=$color6
-tertiary=$color1
-quaternary=$color4
-quinary=$color3
-senary=$color5
-septenary=$color2
+primary=$color0; secondary=$color6; tertiary=$color1
+quaternary=$color4; quinary=$color3; senary=$color5; septenary=$color2
 
-if [[ $darkman_setting == "light" ]]; then
-    sed -i "s/\(active-background: #\)[0-9A-Fa-f]\{6\}/\1${primary:1}${transparency}/" /home/dartegnian/.cache/wal/colors-rofi-light.rasi
-else
-    sed -i "s/\(active-background: #\)[0-9A-Fa-f]\{6\}/\1${primary:1}${transparency}/" /home/dartegnian/.cache/wal/colors-rofi-dark.rasi
+for rasi in "${HOME}/.cache/wal/colors-rofi-dark.rasi" "${HOME}/.cache/wal/colors-rofi-light.rasi"; do
+    [[ -w "$rasi" ]] && sed -i "s/\(active-background: #\)[0-9A-Fa-f]\{6,8\};/\1${primary:1}${transparency};/" "$rasi"
+done
+if [[ "$darkman_setting" == "light" && -r "${HOME}/.cache/wal/colors-rofi-light.rasi" ]]; then
+    cp -f "${HOME}/.cache/wal/colors-rofi-light.rasi" "${HOME}/.cache/wal/colors-rofi-dark.rasi"
 fi
 
-echo "#$transparency${primary/\#/}" >/home/dartegnian/.cache/wal/colors-polybar-bg-1
-echo "#$transparency${secondary/\#/}" >/home/dartegnian/.cache/wal/colors-polybar-bg-2
-echo "#$transparency_alt${secondary/\#/}" >/home/dartegnian/.cache/wal/colors-polybar-bg-2t
-echo "#$transparency${tertiary/\#/}" >/home/dartegnian/.cache/wal/colors-polybar-bg-3
-echo "#$transparency${quaternary/\#/}" >/home/dartegnian/.cache/wal/colors-polybar-bg-4
-echo "#$transparency${quinary/\#/}" >/home/dartegnian/.cache/wal/colors-polybar-bg-5
-echo "#$transparency${senary/\#/}" >/home/dartegnian/.cache/wal/colors-polybar-bg-6
-echo "#$transparency${septenary/\#/}" >/home/dartegnian/.cache/wal/colors-polybar-bg-7
+echo "#$transparency${primary/\#/}"       > "${HOME}/.cache/wal/colors-polybar-bg-1"
+echo "#$transparency${secondary/\#/}"     > "${HOME}/.cache/wal/colors-polybar-bg-2"
+echo "#$transparency_alt${secondary/\#/}" > "${HOME}/.cache/wal/colors-polybar-bg-2t"
+echo "#$transparency${tertiary/\#/}"      > "${HOME}/.cache/wal/colors-polybar-bg-3"
+echo "#$transparency${quaternary/\#/}"    > "${HOME}/.cache/wal/colors-polybar-bg-4"
+echo "#$transparency${quinary/\#/}"       > "${HOME}/.cache/wal/colors-polybar-bg-5"
+echo "#$transparency${senary/\#/}"        > "${HOME}/.cache/wal/colors-polybar-bg-6"
+echo "#$transparency${septenary/\#/}"     > "${HOME}/.cache/wal/colors-polybar-bg-7"
 
-bspc config presel_feedback_color "$secondary"
-#pywal-discord
-#pywalfox update
-oomox-cli -o oomox-xresources-reverse -m all /opt/oomox/scripted_colors/xresources/xresources-reverse >/dev/null
-    
-#if [[ $(pacman -Qi wal-telegram) && $darkman_setting == "dark" ]]; then
-#    wal-telegram
-#fi
+bspc config presel_feedback_color "$secondary" 2>/dev/null || true
 
-# notify wallpaper image set
-notify-send "Your wallpaper has been set!" $wallpaper -i $wallpaper
+cat > "${HOME}/.cache/wal/oomox-reverse.colors" <<EOF
+NAME="follow wal theme"
+NOGUI=True
+GTK3_GENERATE_DARK=False
+ROUNDNESS=0
+SPACING=3
+GRADIENT=0.0
+BG=${color0#\#}
+FG=${color7#\#}
+MENU_BG=${background#\#}
+MENU_FG=${color7#\#}
+TXT_BG=${background#\#}
+TXT_FG=${color7#\#}
+SEL_BG=${color6#\#}
+SEL_FG=${background#\#}
+HDR_BG=${background#\#}
+HDR_FG=${color7#\#}
+BTN_BG=${color12#\#}
+BTN_FG=${color0#\#}
+HDR_BTN_BG=${color12#\#}
+HDR_BTN_FG=${color0#\#}
+WM_BORDER_FOCUS=${color3#\#}
+ICONS_LIGHT_FOLDER=${color13#\#}
+ICONS_LIGHT=${color9#\#}
+ICONS_MEDIUM=${color1#\#}
+ICONS_DARK=${color5#\#}
+EOF
+rm -rf "${HOME}/.themes/oomox-xresources-reverse"
+oomox-cli -o oomox-xresources-reverse -m all "${HOME}/.cache/wal/oomox-reverse.colors" >/dev/null 2>&1 || true
+rm -f "${HOME}/.themes/oomox-xresources-reverse/gtk-3.0/gtk-dark.css" \
+      "${HOME}/.themes/oomox-xresources-reverse/gtk-3.20/gtk-dark.css"
+
+if [[ "$darkman_setting" == "light" ]]; then
+    gsettings set org.gnome.desktop.interface color-scheme 'prefer-light'
+else
+    gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'
+fi
+
+if pgrep -x dunst >/dev/null 2>&1 && command -v dunstctl >/dev/null 2>&1; then
+    dunstctl reload "${HOME}/.config/dunst/dunstrc" >/dev/null 2>&1 || {
+        killall -q dunst 2>/dev/null || true
+        (dunst -conf "${HOME}/.config/dunst/dunstrc" >/dev/null 2>&1 &)
+    }
+else
+    (dunst -conf "${HOME}/.config/dunst/dunstrc" >/dev/null 2>&1 &)
+fi
+
+for _ in {1..20}; do
+    dunstctl count >/dev/null 2>&1 && break
+    sleep 0.1
+done
+notify-send "Your wallpaper has been set!" "${wallpaper/file=/}" -i "${wallpaper/file=/}" || true

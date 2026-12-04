@@ -10,5 +10,5 @@ done
 
 # Reset, apply -40mV undervolt, and commit
 echo "r" > "$DEV/pp_od_clk_voltage"
-echo "vo -40" > "$DEV/pp_od_clk_voltage"
+echo "vo -50" > "$DEV/pp_od_clk_voltage"
 echo "c" > "$DEV/pp_od_clk_voltage"
