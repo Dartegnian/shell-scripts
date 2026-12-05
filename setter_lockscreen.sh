@@ -1,4 +1,4 @@
-#! /usr/bin/env zsh
+#!/usr/bin/env zsh
 
 source ~/.config/zsh/sources/functions
-set-lock $1
+set-lock "$@"
