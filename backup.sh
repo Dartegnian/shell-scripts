@@ -54,7 +54,7 @@ safe_cp_dir_files() {
 #     alacritty, alsa, bspwm, btop, cava, chrome, ckb-next, darkman, discord,
 #     environment.d, fontconfig, git, gtk, htop, hypr, kitty, local-bin, matugen,
 #     maven, mpDris2, neofetch, nomacs, npm, nvim, pano-scrobbler, picom,
-#     pipewire, polybar, sxhkd, systemd, vim, wal, waybar, waypaper, wget,
+#     pipewire, polybar, swaync, sxhkd, systemd, vim, wal, waybar, waypaper, wget,
 #     wireplumber, xdg-desktop-portal, yazi, zsh)
 # ==============================================================================
 [[ -d ~/.config/mpv && ! -L ~/.config/mpv ]] && cp -r ~/.config/mpv/ "${conf_folder_location}/"
