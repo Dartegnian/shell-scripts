@@ -5,6 +5,12 @@ set -u
 
 runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
+# Ensure valid expanded XDG & GNUPGHOME paths (overrides unexpanded pam_env /etc/environment)
+export XDG_CONFIG_HOME="${HOME}/.config"
+export XDG_DATA_HOME="${HOME}/.local/share"
+export XDG_CACHE_HOME="${HOME}/.cache"
+export GNUPGHOME="${HOME}/.local/share/gnupg"
+
 # 1. Start user-space Polkit authentication agent (if not already running)
 polkit_agent="/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
 if [[ -x "$polkit_agent" ]] && ! pgrep -f "$polkit_agent" >/dev/null 2>&1; then
@@ -45,9 +51,13 @@ env_vars=(
     DISPLAY
     XAUTHORITY
     WAYLAND_DISPLAY
+    XDG_CONFIG_HOME
+    XDG_DATA_HOME
+    XDG_CACHE_HOME
     XDG_CURRENT_DESKTOP
     XDG_SESSION_TYPE
     XDG_SESSION_DESKTOP
+    GNUPGHOME
     SSH_AUTH_SOCK
     SSH_ASKPASS
     SSH_ASKPASS_REQUIRE
@@ -60,7 +70,7 @@ systemctl --user import-environment "${env_vars[@]}" 2>/dev/null || true
 
 # 6. Keep persistent tmux sessions synced with live display & keyring sockets
 if command -v tmux >/dev/null 2>&1 && tmux list-sessions >/dev/null 2>&1; then
-    for var in SSH_AUTH_SOCK SSH_ASKPASS SSH_ASKPASS_REQUIRE GNOME_KEYRING_CONTROL DISPLAY XAUTHORITY WAYLAND_DISPLAY; do
+    for var in GNUPGHOME XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME SSH_AUTH_SOCK SSH_ASKPASS SSH_ASKPASS_REQUIRE GNOME_KEYRING_CONTROL DISPLAY XAUTHORITY WAYLAND_DISPLAY; do
         val="${!var-}"
         if [[ -n "$val" ]]; then
             tmux set-environment -g "$var" "$val" 2>/dev/null || true
@@ -85,7 +95,7 @@ if [[ -n "${SSH_AUTH_SOCK:-}" && -S "${SSH_AUTH_SOCK}" ]]; then
         "${HOME}/.ssh/id_rsa" \
         "${HOME}/SYGtech/icaras-interconnect/ssh/linux_archlinux"
     do
-        if [[ -r "$key" ]]; then
+        if [[ -r "$key" ]] && ssh-keygen -y -P "" -f "$key" >/dev/null 2>&1; then
             fp="$(ssh-keygen -lf "$key" 2>/dev/null | awk '{print $2}')"
             if [[ -n "$fp" ]] && ! ssh-add -l 2>/dev/null | grep -qF "$fp"; then
                 SSH_ASKPASS_REQUIRE=never ssh-add "$key" </dev/null >/dev/null 2>&1 || true
