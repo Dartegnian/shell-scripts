@@ -52,7 +52,7 @@ safe_cp_dir_files() {
 # 1. User Configs (Non-symlinked directories & single files with large runtime data)
 #    (Stow-symlinked packages in config/ are already live inside darts-dots:
 #     alacritty, alsa, bspwm, btop, cava, chrome, ckb-next, darkman, discord,
-#     environment.d, fontconfig, git, gtk, htop, hypr, kitty, local-bin, matugen,
+#     environment.d, fontconfig, gamemode, git, gtk, htop, hypr, kitty, local-bin, matugen,
 #     maven, mpDris2, neofetch, nomacs, npm, nvim, pano-scrobbler, picom,
 #     pipewire, polybar, qt5ct, qt6ct, swaync, sxhkd, systemd, vim, wal, waybar, waypaper, wget,
 #     wireplumber, xdg-desktop-portal, yazi, zsh)
