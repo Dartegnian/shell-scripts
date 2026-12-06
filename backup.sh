@@ -54,7 +54,7 @@ safe_cp_dir_files() {
 #     alacritty, alsa, bspwm, btop, cava, chrome, ckb-next, darkman, discord,
 #     environment.d, fontconfig, git, gtk, htop, hypr, kitty, local-bin, matugen,
 #     maven, mpDris2, neofetch, nomacs, npm, nvim, pano-scrobbler, picom,
-#     pipewire, polybar, swaync, sxhkd, systemd, vim, wal, waybar, waypaper, wget,
+#     pipewire, polybar, qt5ct, qt6ct, swaync, sxhkd, systemd, vim, wal, waybar, waypaper, wget,
 #     wireplumber, xdg-desktop-portal, yazi, zsh)
 # ==============================================================================
 [[ -d ~/.config/mpv && ! -L ~/.config/mpv ]] && cp -r ~/.config/mpv/ "${conf_folder_location}/"
@@ -105,6 +105,8 @@ safe_cp_dir_files /etc/security/limits.d "${etc_folder_location}/security/limits
 safe_cp /etc/X11/xorg.conf "${etc_folder_location}/X.Org/xorg.conf"
 safe_cp_dir_files /etc/X11/xorg.conf.d "${etc_folder_location}/X.Org/xorg.conf.d"
 safe_cp_dir_files /etc/systemd/system "${etc_folder_location}/systemd/system"
+safe_cp /etc/systemd/zram-generator.conf "${etc_folder_location}/systemd/zram-generator.conf"
+safe_cp_dir_files /etc/systemd/journald.conf.d "${etc_folder_location}/systemd/journald.conf.d"
 
 # PAM & SDDM
 safe_cp /etc/pam.d/login "${etc_folder_location}/pam.d/login"
