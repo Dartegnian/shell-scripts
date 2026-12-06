@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -u
 
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+export NPM_CONFIG_USERCONFIG="${XDG_CONFIG_HOME}/npm/npmrc"
+export NPM_CONFIG_CACHE="${XDG_CACHE_HOME}/npm"
+export CARGO_HOME="${XDG_DATA_HOME}/cargo"
+export RUSTUP_HOME="${XDG_DATA_HOME}/rustup"
+
 git_directory="/home/${USER}/SYGtech/goteki-git/darts-dots"
 device_category="pc"
 distro_name=$(grep -m1 '^DISTRIB_ID=' /etc/*-release 2>/dev/null | cut -d= -f2 | tr -d '"' | tr '[:upper:]' '[:lower:]')
@@ -43,9 +52,10 @@ safe_cp_dir_files() {
 # 1. User Configs (Non-symlinked directories & single files with large runtime data)
 #    (Stow-symlinked packages in config/ are already live inside darts-dots:
 #     alacritty, alsa, bspwm, btop, cava, chrome, ckb-next, darkman, discord,
-#     environment.d, fontconfig, git, gtk, htop, hypr, matugen, mpDris2, neofetch,
-#     nomacs, nvim, pano-scrobbler, picom, pipewire, polybar, sxhkd, systemd, wal,
-#     waybar, waypaper, wireplumber, xdg-desktop-portal, zsh)
+#     environment.d, fontconfig, git, gtk, htop, hypr, kitty, local-bin, matugen,
+#     maven, mpDris2, neofetch, nomacs, npm, nvim, pano-scrobbler, picom,
+#     pipewire, polybar, sxhkd, systemd, vim, wal, waybar, waypaper, wget,
+#     wireplumber, xdg-desktop-portal, yazi, zsh)
 # ==============================================================================
 [[ -d ~/.config/mpv && ! -L ~/.config/mpv ]] && cp -r ~/.config/mpv/ "${conf_folder_location}/"
 [[ -d ~/.config/rofi && ! -L ~/.config/rofi ]] && rsync -a --exclude="rofi-metro" --exclude="*.bak" ~/.config/rofi/ "${conf_folder_location}/rofi/"
@@ -107,8 +117,11 @@ safe_cp /usr/share/sddm/themes/chili/theme.conf.user "${etc_folder_location}/sdd
 # ==============================================================================
 # 3. Non-Secret Security, GPG, SSH & IDE Settings (Plain copy; NEVER private keys/tokens)
 # ==============================================================================
+safe_cp ~/.local/share/gnupg/gpg.conf "${misc_folder_location}/gnupg/gpg.conf"
 safe_cp ~/.local/share/gnupg/gpg-agent.conf "${misc_folder_location}/gnupg/gpg-agent.conf"
 safe_cp ~/.ssh/config "${misc_folder_location}/ssh/config"
+safe_cp ~/.config/tigervnc/config "${misc_folder_location}/tigervnc/config"
+safe_cp ~/.config/tigervnc/xstartup "${misc_folder_location}/tigervnc/xstartup"
 
 safe_cp ~/.antigravity-ide/argv.json "${misc_folder_location}/antigravity/argv.json"
 safe_cp ~/.config/"Antigravity IDE"/User/settings.json "${misc_folder_location}/antigravity/settings.json"
@@ -194,6 +207,7 @@ fi
 # ==============================================================================
 safe_cp ~/.config/mimeapps.list "${misc_folder_location}/desktop/mimeapps.list"
 safe_cp ~/.config/user-dirs.dirs "${misc_folder_location}/desktop/user-dirs.dirs"
+safe_cp ~/.config/gtk-2.0/gtkrc "${misc_folder_location}/desktop/gtk-2.0-gtkrc"
 
 safe_cp ~/.config/Thunar/uca.xml "${misc_folder_location}/thunar/uca.xml"
 safe_cp ~/.config/Thunar/accels.scm "${misc_folder_location}/thunar/accels.scm"
