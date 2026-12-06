@@ -72,9 +72,16 @@ safe_cp /etc/pacman.conf "${etc_folder_location}/pacman/pacman.conf"
 [[ -d /etc/pacman.d/hooks ]] && mkdir -p "${etc_folder_location}/pacman" && cp -R /etc/pacman.d/hooks "${etc_folder_location}/pacman/"
 safe_cp /etc/xdg/reflector/reflector.conf "${etc_folder_location}/reflector/reflector.conf"
 safe_cp /etc/hostname "${etc_folder_location}/hostname/hostname"
+safe_cp /etc/hosts "${etc_folder_location}/hosts/hosts"
+safe_cp /etc/locale.conf "${etc_folder_location}/locale/locale.conf"
 safe_cp /etc/vconsole.conf "${etc_folder_location}/vconsole/vconsole.conf"
 safe_cp /etc/ntp.conf "${etc_folder_location}/ntp/ntp.conf"
 safe_cp /etc/nginx/nginx.conf "${etc_folder_location}/nginx/nginx.conf"
+# Only record enabled vhost names (NEVER copy sites-available/, which may contain fastcgi_param DB/API secrets)
+if [[ -d /etc/nginx/sites-enabled ]]; then
+    mkdir -p "${etc_folder_location}/nginx"
+    ls -1 /etc/nginx/sites-enabled | sort > "${etc_folder_location}/nginx/sites-enabled.txt"
+fi
 safe_cp /etc/samba/smb.conf "${etc_folder_location}/samba/smb.conf"
 safe_cp /etc/pulse/daemon.conf "${etc_folder_location}/pulse/daemon.conf"
 safe_cp /etc/asound.conf "${etc_folder_location}/pulse/asound.conf"
@@ -170,7 +177,70 @@ fi
 if command -v virsh >/dev/null 2>&1; then
     vm_list="$(virsh -c qemu:///system list --all --name 2>/dev/null | sed '/^$/d' | sort || true)"
     if [[ -n "$vm_list" ]]; then
-        mkdir -p "${misc_folder_location}/libvirt"
+        mkdir -p "${misc_folder_location}/libvirt/xml"
         printf '%s\n' "$vm_list" > "${misc_folder_location}/libvirt/vms.txt"
+        while IFS= read -r vm; do
+            [[ -n "$vm" ]] || continue
+            virsh -c qemu:///system dumpxml --inactive "$vm" 2>/dev/null \
+                | sed -E "s/passwd='[^']*'/passwd='REDACTED'/g" \
+                > "${misc_folder_location}/libvirt/xml/${vm}.xml" || true
+        done <<< "$vm_list"
     fi
+fi
+
+# ==============================================================================
+# 6. Desktop Defaults, Thunar, OpenRGB, OBS (No Stream Keys), dconf & Avatar
+#    (Plain copies because GUI apps atomically rewrite these files via rename())
+# ==============================================================================
+safe_cp ~/.config/mimeapps.list "${misc_folder_location}/desktop/mimeapps.list"
+safe_cp ~/.config/user-dirs.dirs "${misc_folder_location}/desktop/user-dirs.dirs"
+
+safe_cp ~/.config/Thunar/uca.xml "${misc_folder_location}/thunar/uca.xml"
+safe_cp ~/.config/Thunar/accels.scm "${misc_folder_location}/thunar/accels.scm"
+safe_cp ~/.config/Thunar/renamerrc "${misc_folder_location}/thunar/renamerrc"
+safe_cp ~/.config/xfce4/xfconf/xfce-perchannel-xml/thunar.xml "${misc_folder_location}/thunar/thunar.xml"
+safe_cp ~/.config/xfce4/xfconf/xfce-perchannel-xml/catfish.xml "${misc_folder_location}/thunar/catfish.xml"
+
+safe_cp ~/.config/OpenRGB/OpenRGB.json "${misc_folder_location}/openrgb/OpenRGB.json"
+safe_cp ~/.config/OpenRGB/Configuration.json "${misc_folder_location}/openrgb/Configuration.json"
+if [[ -d ~/.config/OpenRGB/profiles ]]; then
+    mkdir -p "${misc_folder_location}/openrgb/profiles"
+    rsync -a --exclude="*.bak" ~/.config/OpenRGB/profiles/ "${misc_folder_location}/openrgb/profiles/"
+fi
+
+safe_cp ~/.config/obs-studio/global.ini "${misc_folder_location}/obs-studio/global.ini"
+safe_cp ~/.config/obs-studio/user.ini "${misc_folder_location}/obs-studio/user.ini"
+if [[ -d ~/.config/obs-studio/basic ]]; then
+    mkdir -p "${misc_folder_location}/obs-studio/basic"
+    rsync -a \
+        --exclude="service.json" \
+        --exclude="service.json.bak" \
+        --exclude="*auth*" \
+        --exclude="*token*" \
+        --exclude="*cookie*" \
+        --exclude="logs/" \
+        --exclude="crashes/" \
+        --exclude="*.bak" \
+        ~/.config/obs-studio/basic/ "${misc_folder_location}/obs-studio/basic/"
+fi
+
+# Only dump desktop/GTK dconf subtrees (NEVER full `dconf dump /`, which includes app API keys like Lollypop)
+if command -v dconf >/dev/null 2>&1; then
+    mkdir -p "${misc_folder_location}/dconf"
+    dconf dump /org/gnome/desktop/ > "${misc_folder_location}/dconf/gnome-desktop.ini" 2>/dev/null || true
+    dconf dump /org/gtk/ > "${misc_folder_location}/dconf/gtk.ini" 2>/dev/null || true
+fi
+
+safe_cp /usr/share/sddm/faces/dartegnian.face.icon "${misc_folder_location}/avatar/dartegnian.face.icon"
+
+# ==============================================================================
+# 7. Automatic Secret Scan (if gitleaks is installed)
+# ==============================================================================
+if command -v gitleaks >/dev/null 2>&1; then
+    gitleaks_args=(dir --redact --no-banner)
+    [[ -r "${git_directory}/.gitleaks.toml" ]] && gitleaks_args+=(--config "${git_directory}/.gitleaks.toml")
+    gitleaks "${gitleaks_args[@]}" "${backup_folder_location}" || {
+        echo "WARNING: gitleaks flagged potential secrets in ${backup_folder_location} — DO NOT COMMIT before reviewing!" >&2
+        exit 1
+    }
 fi
