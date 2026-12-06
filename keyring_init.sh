@@ -20,7 +20,10 @@ fi
 # 2. Start systemd-managed GNOME Keyring + GCR SSH agent sockets
 systemctl --user start gnome-keyring-daemon.socket gcr-ssh-agent.socket 2>/dev/null || true
 
-if command -v gnome-keyring-daemon >/dev/null 2>&1; then
+if systemctl --user is-active --quiet gnome-keyring-daemon.service 2>/dev/null \
+    || pgrep -u "$(id -u)" -x gnome-keyring-daemon >/dev/null 2>&1; then
+    export GNOME_KEYRING_CONTROL="${GNOME_KEYRING_CONTROL:-${runtime_dir}/keyring}"
+elif command -v gnome-keyring-daemon >/dev/null 2>&1; then
     eval "$(gnome-keyring-daemon --start --components=pkcs11,secrets 2>/dev/null)" || true
     export GNOME_KEYRING_CONTROL="${GNOME_KEYRING_CONTROL:-${runtime_dir}/keyring}"
 fi
@@ -63,6 +66,10 @@ env_vars=(
     SSH_ASKPASS_REQUIRE
     GNOME_KEYRING_CONTROL
 )
+had_live_wayland_env=false
+if [[ -n "${WAYLAND_DISPLAY:-}" ]] && systemctl --user show-environment 2>/dev/null | grep -qx "WAYLAND_DISPLAY=${WAYLAND_DISPLAY}"; then
+    had_live_wayland_env=true
+fi
 if command -v dbus-update-activation-environment >/dev/null 2>&1; then
     dbus-update-activation-environment --systemd "${env_vars[@]}" 2>/dev/null || true
 fi
@@ -104,7 +111,7 @@ if [[ -n "${SSH_AUTH_SOCK:-}" && -S "${SSH_AUTH_SOCK}" ]]; then
     done
 fi
 
-# 9. On Wayland, restart xdg-desktop-portal after env sync so Secret/File/Screen portals see the live session
-if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+# 9. On Wayland, only restart xdg-desktop-portal if WAYLAND_DISPLAY wasn't already synced when portals started
+if [[ -n "${WAYLAND_DISPLAY:-}" && "$had_live_wayland_env" == false ]]; then
     systemctl --user restart xdg-desktop-portal.service 2>/dev/null || true
 fi

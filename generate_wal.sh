@@ -1,8 +1,13 @@
 #!/usr/bin/env zsh
 
 if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
-    # --- WAYLAND (Hyprland + awww + Pywal + Oomox + Dunst) ---
+    # --- WAYLAND (Hyprland + awww + Pywal + Oomox + SwayNC) ---
     exec "${HOME}/.config/hypr/wallpaper-sync.sh" --notify "$@"
+fi
+
+# Bail out cleanly if invoked before any graphical session (Wayland or X11) is up
+if [[ -z "${DISPLAY:-}" ]] || ! xdpyinfo >/dev/null 2>&1; then
+    exit 0
 fi
 
 # --- X11 FALLBACK (bspwm + nitrogen + pywal) ---
