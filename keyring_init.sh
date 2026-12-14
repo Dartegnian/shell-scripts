@@ -11,10 +11,18 @@ export XDG_DATA_HOME="${HOME}/.local/share"
 export XDG_CACHE_HOME="${HOME}/.cache"
 export GNUPGHOME="${HOME}/.local/share/gnupg"
 
-# 1. Start user-space Polkit authentication agent (if not already running)
-polkit_agent="/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
-if [[ -x "$polkit_agent" ]] && ! pgrep -f "$polkit_agent" >/dev/null 2>&1; then
-    nohup "$polkit_agent" </dev/null >/dev/null 2>&1 &
+# 1. Start user-space Polkit authentication agent
+#    Prefer Wayland-native hyprpolkitagent (systemd user service) on Wayland when installed;
+#    keep polkit-gnome on X11 (bspwm) and as fallback if hyprpolkitagent is not yet installed.
+polkit_gnome="/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
+use_hyprpolkit=false
+if [[ -n "${WAYLAND_DISPLAY:-}" ]] && {
+    [[ -x "/usr/lib/hyprpolkitagent" ]] || systemctl --user cat hyprpolkitagent.service >/dev/null 2>&1
+}; then
+    use_hyprpolkit=true
+    pkill -f "$polkit_gnome" >/dev/null 2>&1 || true
+elif [[ -x "$polkit_gnome" ]] && ! pgrep -f "$polkit_gnome" >/dev/null 2>&1; then
+    nohup "$polkit_gnome" </dev/null >/dev/null 2>&1 &
 fi
 
 # 2. Start systemd-managed GNOME Keyring + GCR SSH agent sockets
@@ -74,6 +82,11 @@ if command -v dbus-update-activation-environment >/dev/null 2>&1; then
     dbus-update-activation-environment --systemd "${env_vars[@]}" 2>/dev/null || true
 fi
 systemctl --user import-environment "${env_vars[@]}" 2>/dev/null || true
+
+# Start Wayland-native hyprpolkitagent after graphical/Qt env is imported into systemd
+if [[ "$use_hyprpolkit" == true ]]; then
+    systemctl --user start hyprpolkitagent.service 2>/dev/null || true
+fi
 
 # 6. Keep persistent tmux sessions synced with live display & keyring sockets
 if command -v tmux >/dev/null 2>&1 && tmux list-sessions >/dev/null 2>&1; then

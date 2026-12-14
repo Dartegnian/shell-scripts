@@ -2,7 +2,7 @@
 
 if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
     # --- WAYLAND (Hyprland + awww + Pywal + Oomox + SwayNC) ---
-    exec "${HOME}/.config/hypr/wallpaper-sync.sh" --notify "$@"
+    exec "${HOME}/.config/hypr/wallpaper-sync.sh" --force --notify "$@"
 fi
 
 # Bail out cleanly if invoked before any graphical session (Wayland or X11) is up
