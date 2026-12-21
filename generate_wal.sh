@@ -26,8 +26,19 @@ fi
 
 local wal_flags="-tn"
 [[ -n "${2:-}" ]] && wal_flags+="q"
-[[ "$darkman_setting" == "light" ]] && wal_flags+="l"
-wal "$wal_flags" -i "${wallpaper/file=/}"
+local wal_img="${wallpaper/file=/}"
+local wal_theme_tmp="/tmp/wal-theme-${UID}.json"
+if [[ -r "${HOME}/.config/hypr/wal-extract.py" ]] \
+    && python3 "${HOME}/.config/hypr/wal-extract.py" "$wal_img" --mode "$darkman_setting" -o "$wal_theme_tmp"; then
+    wal "$wal_flags" --theme "$wal_theme_tmp"
+    mkdir -p "${HOME}/.cache/wal"
+    printf '%s' "$wal_img" > "${HOME}/.cache/wal/wal"
+    rm -f "$wal_theme_tmp"
+else
+    rm -f "$wal_theme_tmp" "${HOME}/.cache/wal/schemes/"*current-wallpaper* 2>/dev/null || true
+    [[ "$darkman_setting" == "light" ]] && wal_flags+="l"
+    wal "$wal_flags" -i "$wal_img"
+fi
 
 xrdb -merge "${HOME}/.cache/wal/colors.Xresources"
 source "${HOME}/.cache/wal/colors.sh"
@@ -82,10 +93,11 @@ ICONS_LIGHT=${color9#\#}
 ICONS_MEDIUM=${color1#\#}
 ICONS_DARK=${color5#\#}
 EOF
-rm -rf "${HOME}/.themes/oomox-xresources-reverse"
-oomox-cli -o oomox-xresources-reverse -m all "${HOME}/.cache/wal/oomox-reverse.colors" >/dev/null 2>&1 || true
-rm -f "${HOME}/.themes/oomox-xresources-reverse/gtk-3.0/gtk-dark.css" \
-      "${HOME}/.themes/oomox-xresources-reverse/gtk-3.20/gtk-dark.css"
+mkdir -p "${HOME}/.local/share/themes"
+rm -rf "${HOME}/.local/share/themes/oomox-xresources-reverse"
+oomox-cli -t "${HOME}/.local/share/themes" -o oomox-xresources-reverse -m all "${HOME}/.cache/wal/oomox-reverse.colors" >/dev/null 2>&1 || true
+rm -f "${HOME}/.local/share/themes/oomox-xresources-reverse/gtk-3.0/gtk-dark.css" \
+      "${HOME}/.local/share/themes/oomox-xresources-reverse/gtk-3.20/gtk-dark.css"
 
 if [[ "$darkman_setting" == "light" ]]; then
     gsettings set org.gnome.desktop.interface color-scheme 'prefer-light'
