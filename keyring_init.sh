@@ -97,7 +97,7 @@ polkit_gnome="/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
 if [[ -n "${WAYLAND_DISPLAY:-}" ]] && [[ -x "/usr/lib/hyprpolkitagent/hyprpolkitagent" || -x "/usr/lib/hyprpolkitagent" ]]; then
     pgrep -f "$polkit_gnome" >/dev/null 2>&1 && pkill -f "$polkit_gnome" >/dev/null 2>&1 || true
     if ! systemctl --user is-active --quiet hyprpolkitagent.service 2>/dev/null; then
-        systemctl --user start hyprpolkitagent.service 2>/dev/null || true
+        systemctl --user start --no-block hyprpolkitagent.service 2>/dev/null || true
     fi
 elif [[ -x "$polkit_gnome" ]] && ! pgrep -f "$polkit_gnome" >/dev/null 2>&1; then
     setsid -f "$polkit_gnome" </dev/null >/dev/null 2>&1
@@ -157,5 +157,5 @@ fi
 # 10. On Wayland, only restart xdg-desktop-portal if WAYLAND_DISPLAY/HYPRLAND_INSTANCE_SIGNATURE
 #     wasn't already synced when portals started (avoids disrupting live portal clients).
 if [[ -n "${WAYLAND_DISPLAY:-}" && "$had_live_wayland_env" == false ]]; then
-    systemctl --user restart xdg-desktop-portal.service 2>/dev/null || true
+    systemctl --user restart --no-block xdg-desktop-portal.service 2>/dev/null || true
 fi
