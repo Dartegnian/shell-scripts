@@ -80,52 +80,15 @@ else
 fi
 
 # 5. Start systemd-managed GNOME Keyring + GCR SSH agent + Polkit cleanly (strictly 1 daemon!)
-#    Single batched systemctl check saves ~12ms of redundant systemd IPC forks on every login.
+#    Note: Do NOT call org.freedesktop.Secret.Service.Unlock() blindly here without driving
+#    or dismissing the returned Prompt object — doing so races with gcr-ssh-agent/apps and
+#    triggers upstream gnome-keyring SIGABRT (gkd-secret-unlock.c:244: !self->current).
+#    Auto-unlock is handled cleanly at SDDM login by pam_gnome_keyring.so on `login.keyring`.
 if ! systemctl --user is-active --quiet gnome-keyring-daemon.service gcr-ssh-agent.socket 2>/dev/null; then
     if ! systemctl --user start gnome-keyring-daemon.socket gnome-keyring-daemon.service gcr-ssh-agent.socket 2>/dev/null; then
         if ! pgrep -u "$(id -u)" -x gnome-keyring-d >/dev/null 2>&1 && command -v gnome-keyring-daemon >/dev/null 2>&1; then
-            eval "$(gnome-keyring-daemon --start --components=pkcs11,secrets 2>/dev/null)" || true
+            eval "$(gnome-keyring-daemon --start --components=secrets 2>/dev/null)" || true
         fi
-    fi
-fi
-
-# 5b. Serially pre-unlock `Default_keyring` BEFORE apps and gcr-ssh-agent launch in parallel.
-#     Prevents upstream SIGABRT (gkd-secret-unlock.c:244: assertion failed: !self->current) when
-#     two apps race on the initial Unlock() of Default_keyring. Uses lightweight busctl (~3ms).
-if command -v busctl >/dev/null 2>&1; then
-    locked=""
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        locked="$(busctl --user --timeout=2 get-property \
-            org.freedesktop.secrets \
-            /org/freedesktop/secrets/aliases/default \
-            org.freedesktop.Secret.Collection Locked 2>/dev/null || true)"
-        [[ -n "$locked" ]] && break
-        sleep 0.05
-    done
-    if [[ "$locked" == *"true"* ]]; then
-        busctl --user --timeout=4 call \
-            org.freedesktop.secrets \
-            /org/freedesktop/secrets \
-            org.freedesktop.Secret.Service Unlock ao 1 \
-            /org/freedesktop/secrets/aliases/default >/dev/null 2>&1 || true
-    fi
-elif command -v gdbus >/dev/null 2>&1; then
-    locked=""
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        locked="$(gdbus call --session --timeout 2 \
-            --dest org.freedesktop.secrets \
-            --object-path /org/freedesktop/secrets/aliases/default \
-            --method org.freedesktop.DBus.Properties.Get \
-            org.freedesktop.Secret.Collection Locked 2>/dev/null || true)"
-        [[ -n "$locked" ]] && break
-        sleep 0.05
-    done
-    if [[ "$locked" == *"true"* ]]; then
-        gdbus call --session --timeout 4 \
-            --dest org.freedesktop.secrets \
-            --object-path /org/freedesktop/secrets \
-            --method org.freedesktop.Secret.Service.Unlock \
-            "['/org/freedesktop/secrets/aliases/default']" >/dev/null 2>&1 || true
     fi
 fi
 
