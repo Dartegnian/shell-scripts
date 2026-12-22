@@ -25,15 +25,41 @@ elif [[ -x "$polkit_gnome" ]] && ! pgrep -f "$polkit_gnome" >/dev/null 2>&1; the
     nohup "$polkit_gnome" </dev/null >/dev/null 2>&1 &
 fi
 
-# 2. Start systemd-managed GNOME Keyring + GCR SSH agent sockets
-systemctl --user start gnome-keyring-daemon.socket gcr-ssh-agent.socket 2>/dev/null || true
-
-if systemctl --user is-active --quiet gnome-keyring-daemon.service 2>/dev/null \
-    || pgrep -u "$(id -u)" -x gnome-keyring-daemon >/dev/null 2>&1; then
+# 2. Start systemd-managed GNOME Keyring + GCR SSH agent sockets cleanly (strictly 1 daemon!)
+#    Never spawn an unmanaged `gnome-keyring-daemon --start` when systemd user services are active,
+#    otherwise two daemons collide on org.freedesktop.secrets ("The Secret Service was already initialized").
+if systemctl --user start gnome-keyring-daemon.socket gnome-keyring-daemon.service gcr-ssh-agent.socket 2>/dev/null; then
+    export GNOME_KEYRING_CONTROL="${GNOME_KEYRING_CONTROL:-${runtime_dir}/keyring}"
+elif pgrep -u "$(id -u)" -x gnome-keyring-d >/dev/null 2>&1; then
     export GNOME_KEYRING_CONTROL="${GNOME_KEYRING_CONTROL:-${runtime_dir}/keyring}"
 elif command -v gnome-keyring-daemon >/dev/null 2>&1; then
     eval "$(gnome-keyring-daemon --start --components=pkcs11,secrets 2>/dev/null)" || true
     export GNOME_KEYRING_CONTROL="${GNOME_KEYRING_CONTROL:-${runtime_dir}/keyring}"
+fi
+
+# 2b. Serially pre-unlock the default SecretService collection (`Default_keyring`) BEFORE apps and
+#     gcr-ssh-agent launch in parallel. pam_gnome_keyring only unlocks `login.keyring`; if two apps
+#     race on the first Unlock() of `Default_keyring`, gnome-keyring hits upstream SIGABRT
+#     (gkd-secret-unlock.c:244: assertion failed: !self->current), wedging VSCode/Antigravity & gcr-prompter!
+if command -v gdbus >/dev/null 2>&1; then
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        gdbus call --session --timeout 2 \
+            --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+            --method org.freedesktop.DBus.NameHasOwner org.freedesktop.secrets 2>/dev/null | grep -q true && break
+        sleep 0.05
+    done
+    locked="$(gdbus call --session --timeout 4 \
+        --dest org.freedesktop.secrets \
+        --object-path /org/freedesktop/secrets/aliases/default \
+        --method org.freedesktop.DBus.Properties.Get \
+        org.freedesktop.Secret.Collection Locked 2>/dev/null || true)"
+    if [[ "$locked" == *"true"* ]]; then
+        gdbus call --session --timeout 4 \
+            --dest org.freedesktop.secrets \
+            --object-path /org/freedesktop/secrets \
+            --method org.freedesktop.Secret.Service.Unlock \
+            "['/org/freedesktop/secrets/aliases/default']" >/dev/null 2>&1 || true
+    fi
 fi
 
 # 3. Prefer GCR SSH agent (/run/user/$UID/gcr/ssh); fall back cleanly if absent
@@ -112,8 +138,7 @@ fi
 if [[ -n "${SSH_AUTH_SOCK:-}" && -S "${SSH_AUTH_SOCK}" ]]; then
     for key in \
         "${HOME}/.ssh/id_ed25519" \
-        "${HOME}/.ssh/id_rsa" \
-        "${HOME}/SYGtech/icaras-interconnect/ssh/linux_archlinux"
+        "${HOME}/.ssh/id_rsa"
     do
         if [[ -r "$key" ]] && ssh-keygen -y -P "" -f "$key" >/dev/null 2>&1; then
             fp="$(ssh-keygen -lf "$key" 2>/dev/null | awk '{print $2}')"
