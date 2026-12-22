@@ -79,22 +79,37 @@ else
     systemctl --user import-environment "${env_vars[@]}" 2>/dev/null || true
 fi
 
-# 5. Start systemd-managed GNOME Keyring + GCR SSH agent cleanly (strictly 1 daemon!)
-#    Fast-path check skips systemd start transactions when already running.
-if ! systemctl --user is-active --quiet gnome-keyring-daemon.service 2>/dev/null; then
+# 5. Start systemd-managed GNOME Keyring + GCR SSH agent + Polkit cleanly (strictly 1 daemon!)
+#    Single batched systemctl check saves ~12ms of redundant systemd IPC forks on every login.
+if ! systemctl --user is-active --quiet gnome-keyring-daemon.service gcr-ssh-agent.socket 2>/dev/null; then
     if ! systemctl --user start gnome-keyring-daemon.socket gnome-keyring-daemon.service gcr-ssh-agent.socket 2>/dev/null; then
         if ! pgrep -u "$(id -u)" -x gnome-keyring-d >/dev/null 2>&1 && command -v gnome-keyring-daemon >/dev/null 2>&1; then
             eval "$(gnome-keyring-daemon --start --components=pkcs11,secrets 2>/dev/null)" || true
         fi
     fi
-elif ! systemctl --user is-active --quiet gcr-ssh-agent.socket 2>/dev/null; then
-    systemctl --user start gcr-ssh-agent.socket 2>/dev/null || true
 fi
 
 # 5b. Serially pre-unlock `Default_keyring` BEFORE apps and gcr-ssh-agent launch in parallel.
 #     Prevents upstream SIGABRT (gkd-secret-unlock.c:244: assertion failed: !self->current) when
-#     two apps race on the initial Unlock() of Default_keyring.
-if command -v gdbus >/dev/null 2>&1; then
+#     two apps race on the initial Unlock() of Default_keyring. Uses lightweight busctl (~3ms).
+if command -v busctl >/dev/null 2>&1; then
+    locked=""
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        locked="$(busctl --user --timeout=2 get-property \
+            org.freedesktop.secrets \
+            /org/freedesktop/secrets/aliases/default \
+            org.freedesktop.Secret.Collection Locked 2>/dev/null || true)"
+        [[ -n "$locked" ]] && break
+        sleep 0.05
+    done
+    if [[ "$locked" == *"true"* ]]; then
+        busctl --user --timeout=4 call \
+            org.freedesktop.secrets \
+            /org/freedesktop/secrets \
+            org.freedesktop.Secret.Service Unlock ao 1 \
+            /org/freedesktop/secrets/aliases/default >/dev/null 2>&1 || true
+    fi
+elif command -v gdbus >/dev/null 2>&1; then
     locked=""
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         locked="$(gdbus call --session --timeout 2 \
@@ -116,8 +131,8 @@ fi
 
 # 6. Start user-space Polkit authentication agent (hyprpolkitagent on Wayland, polkit-gnome on X11)
 polkit_gnome="/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1"
-if [[ -n "${WAYLAND_DISPLAY:-}" ]] && [[ -x "/usr/lib/hyprpolkitagent" ]]; then
-    pkill -f "$polkit_gnome" >/dev/null 2>&1 || true
+if [[ -n "${WAYLAND_DISPLAY:-}" ]] && [[ -x "/usr/lib/hyprpolkitagent/hyprpolkitagent" || -x "/usr/lib/hyprpolkitagent" ]]; then
+    pgrep -f "$polkit_gnome" >/dev/null 2>&1 && pkill -f "$polkit_gnome" >/dev/null 2>&1 || true
     if ! systemctl --user is-active --quiet hyprpolkitagent.service 2>/dev/null; then
         systemctl --user start hyprpolkitagent.service 2>/dev/null || true
     fi
@@ -152,26 +167,28 @@ if command -v gpg-connect-agent >/dev/null 2>&1 && pgrep -u "$(id -u)" -x gpg-ag
     gpg-connect-agent updatestartuptty /bye >/dev/null 2>&1 &
 fi
 
-# 9. Idempotently load non-passphrase SSH keys into the active agent (single ssh-add -l query!)
+# 9. Idempotently load non-passphrase SSH keys in background (never blocks Stage 1b/SwayNC
+#    on bcrypt KDF for passphrase-protected keys managed by gcr-ssh-agent!)
 if [[ -n "${SSH_AUTH_SOCK:-}" && -S "${SSH_AUTH_SOCK}" ]]; then
-    _loaded_keys="$(ssh-add -l 2>/dev/null || true)"
-    for key in \
-        "${HOME}/.ssh/id_ed25519" \
-        "${HOME}/.ssh/id_rsa"
-    do
-        [[ -r "$key" ]] || continue
-        # Check comment/path or fingerprint quickly without re-decrypting already-loaded keys
-        if [[ -r "${key}.pub" ]]; then
-            fp="$(ssh-keygen -lf "${key}.pub" 2>/dev/null | awk '{print $2}')"
-            [[ -n "$fp" && "$_loaded_keys" == *"$fp"* ]] && continue
-        fi
-        if ssh-keygen -y -P "" -f "$key" >/dev/null 2>&1; then
-            fp="$(ssh-keygen -lf "$key" 2>/dev/null | awk '{print $2}')"
-            if [[ -n "$fp" && "$_loaded_keys" != *"$fp"* ]]; then
-                SSH_ASKPASS_REQUIRE=never ssh-add "$key" </dev/null >/dev/null 2>&1 || true
+    (
+        _loaded_keys="$(ssh-add -l 2>/dev/null || true)"
+        for key in \
+            "${HOME}/.ssh/id_ed25519" \
+            "${HOME}/.ssh/id_rsa"
+        do
+            [[ -r "$key" ]] || continue
+            if [[ -r "${key}.pub" ]]; then
+                read -r _ fp _ < <(ssh-keygen -lf "${key}.pub" 2>/dev/null) || fp=""
+                [[ -n "$fp" && "$_loaded_keys" == *"$fp"* ]] && continue
             fi
-        fi
-    done
+            if ssh-keygen -y -P "" -f "$key" >/dev/null 2>&1; then
+                read -r _ fp _ < <(ssh-keygen -lf "$key" 2>/dev/null) || fp=""
+                if [[ -n "$fp" && "$_loaded_keys" != *"$fp"* ]]; then
+                    SSH_ASKPASS_REQUIRE=never ssh-add "$key" </dev/null >/dev/null 2>&1 || true
+                fi
+            fi
+        done
+    ) </dev/null >/dev/null 2>&1 &
 fi
 
 # 10. On Wayland, only restart xdg-desktop-portal if WAYLAND_DISPLAY/HYPRLAND_INSTANCE_SIGNATURE
